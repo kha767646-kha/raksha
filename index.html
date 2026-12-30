@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ركشة</title>
+<style>
+:root{--bg:#fff8e1;--card:#fff;--ink:#14231f;--y:#f5b700;--g:#0d6b4f;--r:#a93226;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#10201b;--card:#1b302a;--ink:#f5f1e4;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Tahoma,sans-serif}
+header{background:var(--y);color:#14231f;padding:16px;font-size:34px;font-weight:bold;border-bottom:8px solid var(--g)}
+main{max-width:480px;margin:auto;padding:16px}
+nav{display:flex;gap:8px}
+.card{background:var(--card);border-radius:10px;padding:12px;margin:10px 0}
+input,button,.call{font:inherit;box-sizing:border-box;width:100%;padding:11px;margin:5px 0;border-radius:8px;border:1px solid #8886}
+button,.call{background:var(--g);color:#fff;font-weight:bold;display:block;text-align:center;text-decoration:none;border:0}
+.stop{background:var(--r)}
+.hide{display:none}
+#dot{display:block;margin:40px auto;width:40px;background:none;color:var(--ink);opacity:.3}
+</style>
+</head>
+<body>
+<header>ركشة</header>
+<main>
+<nav><button id="tabC">داير ركشة</button><button id="tabD">أنا سائق</button></nav>
+<p id="msg" role="status"></p>
+
+<section id="cust"><div id="list">جاري التحميل...</div></section>
+
+<section id="login" class="hide">
+<input id="email" type="email" placeholder="البريد الإلكتروني">
+<input id="pass" type="password" placeholder="كلمة السر">
+<button id="in">دخول</button>
+</section>
+
+<section id="driver" class="hide">
+<div class="card" id="state"></div>
+<button id="toggle"></button>
+<button class="out">خروج</button>
+</section>
+
+<section id="admin" class="hide">
+<div class="card">
+<b>إضافة سائق</b>
+<input id="dName" placeholder="اسم السائق">
+<input id="dPhone" type="tel" placeholder="رقم التلفون">
+<input id="dEmail" type="email" placeholder="بريد السائق">
+<input id="dPass" placeholder="كلمة سر (6 خانات على الأقل)">
+<button id="add">إضافة</button>
+</div>
+<div id="drivers"></div>
+<button class="out">خروج</button>
+</section>
+
+<button id="dot" aria-label="الإدارة">•</button>
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+// ====== الصق إعدادات Firebase هنا ======
+const firebaseConfig = {
+  apiKey: "AIzaSyBq1ryXJ3hpBRbdMOJIYQ0wfmX3dsXNqZg",
+  authDomain: "raksha-cd16e.firebaseapp.com",
+  projectId: "raksha-cd16e",
+  appId: "1:286712746650:web:63a163fa51b607f6f98523"
+};
+// =======================================
+const $ = id => document.getElementById(id);
+const say = t => $('msg').textContent = t;
+const fail = e => say('حصل خطأ: ' + (e.code || e.message));
+const show = id => ['cust','login','driver','admin'].forEach(s => $(s).classList.toggle('hide', s !== id));
+function el(tag, text, cls){const x=document.createElement(tag);x.textContent=text||'';if(cls)x.className=cls;return x}
+const paid = d => d.paidUntil && d.paidUntil.toMillis() > Date.now();
+
+if (firebaseConfig.apiKey.startsWith('PASTE')) {
+  $('list').textContent = 'التطبيق لسه ما مربوط: ضيف إعدادات Firebase في الملف.';
+} else start();
+
+function start(){
+  firebase.initializeApp(firebaseConfig);
+  const auth = firebase.auth(), db = firebase.firestore(), drivers = db.collection('drivers');
+  let stops = [], me = null;
+  const clear = () => { stops.forEach(f => f()); stops = []; };
+
+  drivers.where('available','==',true).onSnapshot(s => {
+    $('list').textContent = '';
+    const on = s.docs.map(d => d.data()).filter(paid);
+    if (!on.length) $('list').textContent = 'ما في ركشة متاحة هسي. جرب بعد شوية.';
+    on.forEach(d => {
+      const c = el('div','', 'card'), a = el('a','اتصل','call');
+      a.href = 'tel:' + d.phone;
+      c.append(el('b', d.name), a); $('list').append(c);
+    });
+  }, fail);
+
+  async function route(){
+    clear(); say('');
+    const u = auth.currentUser;
+    if (!u) return show('login');
+    try {
+      if ((await db.collection('admins').doc(u.uid).get()).exists) return admin();
+    } catch(e) { return fail(e); }
+    show('driver');
+    stops.push(drivers.doc(u.uid).onSnapshot(s => {
+      me = s.data();
+      if (!me) { $('state').textContent = 'الحساب ده ما مسجل كسائق.'; $('toggle').className='hide'; return; }
+      const on = me.available && paid(me);
+      $('state').textContent = !paid(me) ? 'الاشتراك منتهي. ادفع 1000 جنيه ببنكك للإدارة.' : on ? 'إنت ظاهر للزبائن' : 'إنت متوقف';
+      $('toggle').textContent = on ? 'إيقاف' : 'أنا متاح';
+      $('toggle').className = !paid(me) ? 'hide' : on ? 'stop' : '';
+    }, fail));
+  }
+
+  function admin(){
+    show('admin');
+    stops.push(drivers.onSnapshot(s => {
+      $('drivers').textContent = '';
+      s.forEach(doc => {
+        const d = doc.data(), c = el('div','','card');
+        const pay = el('button','استلمت 1000 (تفعيل اليوم)');
+        pay.onclick = () => { const end = new Date(); end.setHours(23,59,59,0);
+          doc.ref.update({paidUntil: firebase.firestore.Timestamp.fromDate(end)}).catch(fail); };
+        const off = el('button','إيقاف الاشتراك','stop');
+        off.onclick = () => doc.ref.update({paidUntil:null, available:false}).catch(fail);
+        c.append(el('b', d.name + ' ' + d.phone), el('div', paid(d) ? 'دافع' : 'ما دافع'), pay, off);
+        $('drivers').append(c);
+      });
+    }, fail));
+  }
+
+  $('add').onclick = async () => {
+    const name=$('dName').value.trim(), phone=$('dPhone').value.trim();
+    if (!name || !phone) return say('اكتب الاسم والتلفون');
+    // تطبيق ثانوي عشان الإدارة ما تطلع من حسابها
+    const app2 = firebase.apps.find(a => a.name === 'new') || firebase.initializeApp(firebaseConfig,'new');
+    try {
+      await app2.auth().setPersistence('none');
+      const r = await app2.auth().createUserWithEmailAndPassword($('dEmail').value.trim(), $('dPass').value);
+      await drivers.doc(r.user.uid).set({name, phone, available:false, paidUntil:null});
+      await app2.auth().signOut();
+      ['dName','dPhone','dEmail','dPass'].forEach(i => $(i).value='');
+      say('تمت إضافة السائق');
+    } catch(e) { fail(e); }
+  };
+
+  $('toggle').onclick = () => drivers.doc(auth.currentUser.uid).update({available: !me.available}).catch(fail);
+  $('in').onclick = () => auth.signInWithEmailAndPassword($('email').value.trim(), $('pass').value).then(route).catch(fail);
+  document.querySelectorAll('.out').forEach(b => b.onclick = () => auth.signOut().then(route));
+  $('tabC').onclick = () => { clear(); say(''); show('cust'); };
+  $('tabD').onclick = $('dot').onclick = route;
+}
+</script>
+</body>
+</html>
