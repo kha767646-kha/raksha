@@ -4,11 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ركشة</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#f5b700">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <style>
 :root{--bg:#fff8e1;--card:#fff;--ink:#14231f;--y:#f5b700;--g:#0d6b4f;--r:#a93226;color-scheme:light}
 @media(prefers-color-scheme:dark){:root{--bg:#10201b;--card:#1b302a;--ink:#f5f1e4;color-scheme:dark}}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Tahoma,sans-serif}
-header{background:var(--y);color:#14231f;padding:16px;font-size:34px;font-weight:bold;border-bottom:8px solid var(--g)}
+header{background:var(--y);color:#14231f;padding:16px;font-size:34px;font-weight:bold;border-bottom:8px solid var(--g);display:flex;justify-content:space-between;align-items:center}
+#wa{width:48px;height:48px;border-radius:50%;background:#0d6b4f;display:grid;place-items:center}
 main{max-width:480px;margin:auto;padding:16px}
 nav{display:flex;gap:8px}
 .card{background:var(--card);border-radius:10px;padding:12px;margin:10px 0}
@@ -20,12 +25,15 @@ button,.call{background:var(--g);color:#fff;font-weight:bold;display:block;text-
 </style>
 </head>
 <body>
-<header>ركشة</header>
+<header><span>ركشة</span><a id="wa" href="https://wa.me/249905767646" target="_blank" rel="noopener" aria-label="مراسلة الإدارة بالواتساب" title="مراسلة الإدارة"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></a></header>
 <main>
 <nav><button id="tabC">داير ركشة</button><button id="tabD">أنا سائق</button></nav>
 <p id="msg" role="status"></p>
 
-<section id="cust"><div id="list">جاري التحميل...</div></section>
+<section id="cust">
+<input id="myArea" list="areas" placeholder="إنت وين؟">
+<datalist id="areas"></datalist>
+<div id="list">جاري التحميل...</div></section>
 
 <section id="login" class="hide">
 <input id="email" type="email" placeholder="البريد الإلكتروني">
@@ -36,6 +44,8 @@ button,.call{background:var(--g);color:#fff;font-weight:bold;display:block;text-
 <section id="driver" class="hide">
 <div class="card" id="state"></div>
 <button id="toggle"></button>
+<input id="area" maxlength="40" placeholder="إنت هسي وين؟ (حي، المستشفى، السوق)">
+<button id="saveArea">حفظ مكاني</button>
 <button class="out">خروج</button>
 </section>
 
@@ -84,15 +94,25 @@ function start(){
   let stops = [], me = null;
   const clear = () => { stops.forEach(f => f()); stops = []; };
 
-  drivers.where('available','==',true).onSnapshot(s => {
+  let online = [];
+  const norm = t => (t || '').trim().replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/^حي\s+/,'');
+  function draw(){
+    const mine = norm($('myArea').value);
+    const near = d => mine && norm(d.area).includes(mine) ? 0 : 1;
     $('list').textContent = '';
-    const on = s.docs.map(d => d.data()).filter(paid);
-    if (!on.length) $('list').textContent = 'ما في ركشة متاحة هسي. جرب بعد شوية.';
-    on.forEach(d => {
+    if (!online.length) $('list').textContent = 'ما في ركشة متاحة هسي. جرب بعد شوية.';
+    [...online].sort((x,y) => near(x) - near(y)).forEach(d => {
       const c = el('div','', 'card'), a = el('a','اتصل','call');
       a.href = 'tel:' + d.phone;
-      c.append(el('b', d.name), a); $('list').append(c);
+      c.append(el('b', d.name), el('div', d.area ? 'متاح حالياً في: ' + d.area : 'متاح حالياً'), a); $('list').append(c);
     });
+  }
+  $('myArea').oninput = draw;
+  drivers.where('available','==',true).onSnapshot(s => {
+    online = s.docs.map(d => d.data()).filter(paid);
+    $('areas').textContent = '';
+    new Set(online.map(d => d.area).filter(Boolean)).forEach(v => { const o = el('option'); o.value = v; $('areas').append(o); });
+    draw();
   }, fail);
 
   async function route(){
@@ -105,9 +125,11 @@ function start(){
     show('driver');
     stops.push(drivers.doc(u.uid).onSnapshot(s => {
       me = s.data();
+      ['area','saveArea'].forEach(i => $(i).classList.toggle('hide', !me || !paid(me)));
       if (!me) { $('state').textContent = 'الحساب ده ما مسجل كسائق.'; $('toggle').className='hide'; return; }
+      if (document.activeElement !== $('area')) $('area').value = me.area || '';
       const on = me.available && paid(me);
-      $('state').textContent = !paid(me) ? 'الاشتراك منتهي. ادفع 1000 جنيه ببنكك للإدارة.' : on ? 'إنت ظاهر للزبائن' : 'إنت متوقف';
+      $('state').textContent = !paid(me) ? 'الاشتراك منتهي. ادفع 1000 جنيه ببنكك للإدارة.' : on ? 'إنت ظاهر للزبائن' + (me.area ? ' في: ' + me.area : '. اكتب مكانك تحت.') : 'إنت متوقف';
       $('toggle').textContent = on ? 'إيقاف' : 'أنا متاح';
       $('toggle').className = !paid(me) ? 'hide' : on ? 'stop' : '';
     }, fail));
@@ -146,6 +168,7 @@ function start(){
   };
 
   $('toggle').onclick = () => drivers.doc(auth.currentUser.uid).update({available: !me.available}).catch(fail);
+  $('saveArea').onclick = () => drivers.doc(auth.currentUser.uid).update({area: $('area').value.trim()}).then(() => say('تم حفظ مكانك')).catch(fail);
   $('in').onclick = () => auth.signInWithEmailAndPassword($('email').value.trim(), $('pass').value).then(route).catch(fail);
   document.querySelectorAll('.out').forEach(b => b.onclick = () => auth.signOut().then(route));
   $('tabC').onclick = () => { clear(); say(''); show('cust'); };
