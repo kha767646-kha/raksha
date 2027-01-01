@@ -21,11 +21,15 @@ input,button,.call{font:inherit;box-sizing:border-box;width:100%;padding:11px;ma
 button,.call{background:var(--g);color:#fff;font-weight:bold;display:block;text-align:center;text-decoration:none;border:0}
 .stop{background:var(--r)}
 .hide{display:none}
-#dot{display:block;margin:40px auto;width:40px;background:none;color:var(--ink);opacity:.3}
+#title{cursor:pointer}
+.row{display:flex;align-items:center;gap:10px;margin:0;background:none;color:inherit;text-align:start;padding:2px 0}
+.row span:last-child{margin-inline-start:auto;font-weight:normal;font-size:14px}
+.dot{width:14px;height:14px;border-radius:50%;flex:none;background:var(--r)}
+.dot.ok{background:#1e9e5a}.dot.wait{background:#e8890c}
 </style>
 </head>
 <body>
-<header><span>ركشة</span><a id="wa" href="https://wa.me/249905767646" target="_blank" rel="noopener" aria-label="مراسلة الإدارة بالواتساب" title="مراسلة الإدارة"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></a></header>
+<header><span id="title">ركشة</span><a id="wa" href="https://wa.me/249905767646" target="_blank" rel="noopener" aria-label="مراسلة الإدارة بالواتساب" title="مراسلة الإدارة"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></a></header>
 <main>
 <nav><button id="tabC">داير ركشة</button><button id="tabD">أنا سائق</button></nav>
 <p id="msg" role="status"></p>
@@ -39,6 +43,13 @@ button,.call{background:var(--g);color:#fff;font-weight:bold;display:block;text-
 <input id="email" type="email" placeholder="البريد الإلكتروني">
 <input id="pass" type="password" placeholder="كلمة السر">
 <button id="in">دخول</button>
+<button id="newD">سواق جديد؟ سجل هنا</button>
+<div id="reg" class="hide">
+<p>اكتب بريدك وكلمة سر (6 خانات على الأقل) فوق، وبعدين:</p>
+<input id="rName" maxlength="40" placeholder="اسمك">
+<input id="rPhone" type="tel" maxlength="15" placeholder="رقم تلفونك">
+<button id="regBtn">تسجيل</button>
+</div>
 </section>
 
 <section id="driver" class="hide">
@@ -62,7 +73,6 @@ button,.call{background:var(--g);color:#fff;font-weight:bold;display:block;text-
 <button class="out">خروج</button>
 </section>
 
-<button id="dot" aria-label="الإدارة">•</button>
 </main>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -82,6 +92,7 @@ const say = t => $('msg').textContent = t;
 const fail = e => say('حصل خطأ: ' + (e.code || e.message));
 const show = id => ['cust','login','driver','admin'].forEach(s => $(s).classList.toggle('hide', s !== id));
 function el(tag, text, cls){const x=document.createElement(tag);x.textContent=text||'';if(cls)x.className=cls;return x}
+const DAYS = 10;
 const paid = d => d.paidUntil && d.paidUntil.toMillis() > Date.now();
 
 if (firebaseConfig.apiKey.startsWith('PASTE')) {
@@ -92,6 +103,7 @@ function start(){
   firebase.initializeApp(firebaseConfig);
   const auth = firebase.auth(), db = firebase.firestore(), drivers = db.collection('drivers');
   let stops = [], me = null;
+  db.enablePersistence({synchronizeTabs:true}).catch(() => {});
   const clear = () => { stops.forEach(f => f()); stops = []; };
 
   let online = [];
@@ -129,28 +141,63 @@ function start(){
       if (!me) { $('state').textContent = 'الحساب ده ما مسجل كسائق.'; $('toggle').className='hide'; return; }
       if (document.activeElement !== $('area')) $('area').value = me.area || '';
       const on = me.available && paid(me);
-      $('state').textContent = !paid(me) ? 'الاشتراك منتهي. ادفع 1000 جنيه ببنكك للإدارة.' : on ? 'إنت ظاهر للزبائن' + (me.area ? ' في: ' + me.area : '. اكتب مكانك تحت.') : 'إنت متوقف';
+      $('state').textContent = me.approved === false ? 'تسجيلك في الانتظار لحدي ما الإدارة توافق.' : !paid(me) ? 'الاشتراك منتهي. ادفع اشتراك ' + DAYS + ' أيام ببنكك للإدارة.' : on ? 'إنت ظاهر للزبائن' + (me.area ? ' في: ' + me.area : '. اكتب مكانك تحت.') : 'إنت متوقف';
       $('toggle').textContent = on ? 'إيقاف' : 'أنا متاح';
       $('toggle').className = !paid(me) ? 'hide' : on ? 'stop' : '';
     }, fail));
   }
 
+  let openId = null;
   function admin(){
     show('admin');
     stops.push(drivers.onSnapshot(s => {
       $('drivers').textContent = '';
-      s.forEach(doc => {
-        const d = doc.data(), c = el('div','','card');
-        const pay = el('button','استلمت 1000 (تفعيل اليوم)');
-        pay.onclick = () => { const end = new Date(); end.setHours(23,59,59,0);
-          doc.ref.update({paidUntil: firebase.firestore.Timestamp.fromDate(end)}).catch(fail); };
-        const off = el('button','إيقاف الاشتراك','stop');
-        off.onclick = () => doc.ref.update({paidUntil:null, available:false}).catch(fail);
-        c.append(el('b', d.name + ' ' + d.phone), el('div', paid(d) ? 'دافع' : 'ما دافع'), pay, off);
-        $('drivers').append(c);
+      const rank = d => d.data().approved === false ? 0 : 1;
+      [...s.docs].sort((a,b) => rank(a) - rank(b)).forEach(doc => {
+        const d = doc.data(), wait = d.approved === false, c = el('div','','card');
+        const row = el('button','','row'), box = el('div','', openId === doc.id ? '' : 'hide');
+        row.append(el('span','', 'dot' + (wait ? ' wait' : paid(d) ? ' ok' : '')), el('b', d.name),
+          el('span', wait ? 'في الانتظار' : paid(d) ? 'دافع' : 'ما دافع'));
+        row.onclick = () => openId = box.classList.toggle('hide') ? null : doc.id;
+        const btn = (text, fn, cls) => { const b = el('button', text, cls); b.onclick = fn; box.append(b); };
+        box.append(el('div', d.phone));
+        if (paid(d)) box.append(el('div', 'الاشتراك لحدي: ' + d.paidUntil.toDate().toLocaleDateString('ar-EG')));
+        const call = el('a','اتصال','call'); call.href = 'tel:' + d.phone; box.append(call);
+        if (wait) {
+          btn('موافقة', () => doc.ref.update({approved:true}).catch(fail));
+          btn('رفض', () => confirm('ترفض ' + d.name + '؟') && doc.ref.delete().catch(fail), 'stop');
+        } else {
+          btn('تفعيل ' + DAYS + ' أيام', () => {
+            if (!confirm('استلمت اشتراك ' + d.name + '؟')) return;
+            const from = paid(d) ? d.paidUntil.toMillis() : Date.now();
+            doc.ref.update({paidUntil: firebase.firestore.Timestamp.fromMillis(from + DAYS*86400000)}).catch(fail);
+          });
+          btn('إيقاف', () => doc.ref.update({paidUntil:null, available:false}).catch(fail), 'stop');
+        }
+        c.append(row, box); $('drivers').append(c);
       });
     }, fail));
   }
+
+  $('newD').onclick = () => $('reg').classList.toggle('hide');
+  $('regBtn').onclick = async () => {
+    const name=$('rName').value.trim(), phone=$('rPhone').value.trim(), mail=$('email').value.trim(), pw=$('pass').value;
+    if (!name || !phone || !mail || !pw) return say('املأ البريد وكلمة السر والاسم والتلفون');
+    $('regBtn').disabled = true;
+    try {
+      let r;
+      try { r = await auth.createUserWithEmailAndPassword(mail, pw); }
+      catch(e) { if (e.code !== 'auth/email-already-in-use') throw e; r = await auth.signInWithEmailAndPassword(mail, pw); }
+      const ref = drivers.doc(r.user.uid);
+      const isAdm = (await db.collection('admins').doc(r.user.uid).get()).exists;
+      // لو التسجيل اتقطع قبل كده بنكمله
+      let have = false;
+      try { have = (await ref.get({source:'server'})).exists; } catch(e) { if (e.code !== 'permission-denied') throw e; }
+      if (!isAdm && !have) await ref.set({name, phone, available:false, paidUntil:null, approved:false});
+      route();
+    } catch(e) { fail(e); }
+    $('regBtn').disabled = false;
+  };
 
   $('add').onclick = async () => {
     const name=$('dName').value.trim(), phone=$('dPhone').value.trim();
@@ -172,8 +219,9 @@ function start(){
   $('in').onclick = () => auth.signInWithEmailAndPassword($('email').value.trim(), $('pass').value).then(route).catch(fail);
   document.querySelectorAll('.out').forEach(b => b.onclick = () => auth.signOut().then(route));
   $('tabC').onclick = () => { clear(); say(''); show('cust'); };
-  $('tabD').onclick = $('dot').onclick = route;
+  $('tabD').onclick = $('title').onclick = route;
 }
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 </script>
 </body>
 </html>
